@@ -112,11 +112,19 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   // ensemble : les mises gardent les proportions du radar et le retour min. est le pire des scénarios. Profil = une lettre
   // par scénario : 1 gagné, 0 perdu, r remboursé, h moitié gagnée / moitié remboursée, l moitié perdue / moitié remboursée.
   const WIN = { "1": [1, 0], "0": [0, 0], r: [0, 1], h: [0.5, 0.5], l: [0, 0.5] };
-  let sides = params.getAll("s").map((s) => s.split("~")).filter((p) => p.length === 3 || p.length === 5)
-    .map(([side, book, odds, weight, profile]) => ({ side, book, odds: parse(odds), stake: 0, weight: parse(weight), profile }));
+  // Mode « freebet » (conversions, utilisateur 16/12) : s=<issue>~<site>~<cote>~fb pour l'issue jouée en freebet (mise
+  // non rendue : gain = mise × (cote − 1)), f=<montant du freebet>. Mises pour un gain identique quelle que soit l'issue ;
+  // en tête le taux de conversion = gain garanti / montant du freebet.
+  let sides = params.getAll("s").map((s) => s.split("~"))
+    .filter((p) => p.length === 3 || p.length === 5 || (p.length === 4 && p[3] === "fb"))
+    .map(([side, book, odds, weight, profile]) => ({ side, book, odds: parse(odds), stake: 0, fb: weight === "fb",
+      weight: parse(weight), profile }));
   const cover = sides.length >= 2 && sides.every((s) => s.weight > 0 && s.profile && s.profile.length === sides[0].profile.length
     && [...s.profile].every((c) => c in WIN));
   if (!cover) sides = sides.filter((s) => !s.profile);
+  const free = !cover && sides.some((s) => s.fb) && sides.some((s) => !s.fb);
+  if (!free) sides.forEach((s) => { s.fb = false; });
+  const gross = (s) => (s.fb ? s.odds - 1 : s.odds);  // retour par euro misé (freebet : mise non rendue)
   if (sides.length < 2) {
     document.getElementById("example").hidden = false;
     sides = [{ side: "+ 8,5", book: "Betclic", odds: 2.5, stake: 40 }, { side: "- 8,5", book: "PMU", odds: 1.68, stake: 0 }];
@@ -125,12 +133,26 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     document.getElementById("match").textContent = params.get("m") || "";
     sides[0].stake = cover ? 100 * sides[0].weight / sides.reduce((a, s) => a + s.weight, 0) : 100;
   }
+  let anchor = 0;  // anchor : issue dont la mise a été saisie
+  if (free) {  // freebet de f € (10 par défaut) réparti sur ses issues, gain identique partout
+    const amount = parse(params.get("f")) || 10;
+    anchor = sides.findIndex((s) => s.fb);
+    const target = amount / sides.filter((s) => s.fb && s.odds > 1).reduce((a, s) => a + 1 / gross(s), 0);
+    sides[0].stake = 0;
+    sides[anchor].stake = Math.round(target / gross(sides[anchor]) * 100) / 100;
+    document.querySelector(".verdict .label").textContent = "Conversion";
+    document.querySelectorAll(".totals span")[0].textContent = "Mise réelle";
+    document.querySelectorAll(".totals span")[2].textContent = "Gain garanti";
+  }
+  if (free) document.querySelector(".help").textContent = "Freebet : sa mise n'est pas rendue (gain = mise × (cote − 1)). "
+    + "Saisis la mise d'un pari : les autres se calculent pour un gain identique. Conversion = gain garanti / freebet. "
+    + "Corrige une cote si elle a bougé.";
   if (cover) document.querySelector(".help").textContent = "Couverture : plusieurs paris peuvent gagner ensemble. "
     + "Saisis la mise d'un pari : les autres gardent les proportions du radar. Retour min. = le pire des scores. "
     + "Corrige une cote si elle a bougé : le TRJ se met à jour.";
   document.title = (params.get("t") || "Calculateur") + " — PropHawk";
 
-  let step = 0.01, anchor = 0;  // anchor : issue dont la mise a été saisie
+  let step = 0.01;
   const cards = document.getElementById("cards");
   cards.style.display = "grid"; cards.style.gap = "10px";
   sides.forEach((s, i) => {
@@ -139,11 +161,11 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     card.innerHTML = `<header><span class="side"></span><span class="book"></span></header>
       <div class="fields">
         <label for="odds${i}">Cote<input id="odds${i}" inputmode="decimal" autocomplete="off"></label>
-        <label for="stake${i}">Mise (€)<input id="stake${i}" inputmode="decimal" autocomplete="off"></label>
+        <label for="stake${i}">${s.fb ? "Freebet" : "Mise"} (€)<input id="stake${i}" inputmode="decimal" autocomplete="off"></label>
       </div>
-      <div class="ret">Retour si gagnant : <b id="ret${i}">0,00 €</b></div>`;
+      <div class="ret">${s.fb ? "Gain si gagnant (mise non rendue)" : "Retour si gagnant"} : <b id="ret${i}">0,00 €</b></div>`;
     card.querySelector(".side").textContent = s.side;
-    card.querySelector(".book").textContent = s.book;
+    card.querySelector(".book").textContent = s.fb ? s.book + " · freebet" : s.book;
     cards.appendChild(card);
     const odds = card.querySelector(`#odds${i}`), stake = card.querySelector(`#stake${i}`);
     odds.value = fmt(s.odds);
@@ -162,21 +184,29 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     const inv = valid ? sides.reduce((a, s) => a + 1 / s.odds, 0) : NaN;
     const trj = cover ? (valid ? worst((s) => s.weight) / sides.reduce((a, s) => a + s.weight, 0) : NaN) : 1 / inv;
     const base = sides[anchor];
-    const target = base.stake * base.odds;  // retour visé, identique pour chaque issue
+    const target = base.stake * gross(base);  // retour visé, identique pour chaque issue
     sides.forEach((s, i) => {
-      if (i !== anchor) s.stake = !valid ? 0 : Math.round((cover ? base.stake * s.weight / base.weight : target / s.odds) / step) * step;
+      if (i !== anchor) s.stake = !valid ? 0 : Math.round((cover ? base.stake * s.weight / base.weight : target / gross(s)) / step) * step;
       const input = document.getElementById(`stake${i}`);
       if (!(typing && i === anchor)) input.value = fmt(s.stake);
-      document.getElementById(`ret${i}`).textContent = fmt(s.stake * s.odds) + " €";
+      document.getElementById(`ret${i}`).textContent = fmt(s.stake * gross(s)) + " €";
     });
-    const total = sides.reduce((a, s) => a + s.stake, 0);
-    const back = cover ? worst((s) => s.stake) : Math.min(...sides.map((s) => s.stake * s.odds));
+    const total = sides.reduce((a, s) => a + (s.fb ? 0 : s.stake), 0);  // un freebet ne coûte rien
+    const back = cover ? worst((s) => s.stake) : Math.min(...sides.map((s) => s.stake * gross(s)));
     document.getElementById("total").textContent = fmt(total) + " €";
     document.getElementById("back").textContent = fmt(back) + " €";
     document.getElementById("profit").textContent = (back - total >= 0 ? "+" : "") + fmt(back - total) + " €";
     const even = valid && Math.abs(trj - 1) < 0.00005;  // 100 % tout pile : ni gain ni perte
     const ok = valid && (trj > 1 || even);
     const v = document.getElementById("verdict");
+    if (free) {  // taux de conversion = gain garanti / montant du freebet
+      const fbTotal = sides.reduce((a, s) => a + (s.fb ? s.stake : 0), 0);
+      const rate = valid && fbTotal > 0 ? (back - total) / fbTotal : NaN;
+      v.className = "verdict " + (rate > 0 ? "ok" : "ko");
+      document.getElementById("trj").textContent = isFinite(rate) ? fmt(rate * 100, 1) + " %" : "—";
+      document.getElementById("state").textContent = !valid ? "Cote invalide" : rate > 0 ? "Gain garanti" : "Perte";
+      return;
+    }
     v.className = "verdict " + (ok ? "ok" : "ko");
     document.getElementById("trj").textContent = valid ? fmt(trj * 100) + " %" : "—";
     document.getElementById("state").textContent = !valid ? "Cote invalide" : even ? "Équilibre (0 %)" : ok ? "Surebet" : "Plus de surebet";

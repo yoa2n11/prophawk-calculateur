@@ -3,6 +3,9 @@
 Calculateur de surebet ouvert depuis les alertes Telegram @PropHawkBot.
 Lien pré-rempli : `#m=<match>&t=<pari>&s=<issue>~<site>~<cote>&s=…`
 
+Conversion de freebet : `s=<issue>~<site>~<cote>~fb` pour l'issue jouée en freebet (mise non rendue), `f=<montant>`
+(10 € par défaut) ; en tête le taux de conversion = gain garanti / montant du freebet.
+
 ## Winamax : pari au ticket
 
 `prophawk-winamax.user.js` (Tampermonkey / Violentmonkey) : sur un lien d'alerte
