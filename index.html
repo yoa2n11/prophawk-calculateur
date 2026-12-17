@@ -68,6 +68,16 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .round button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 .round button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .help { color: var(--muted); font-size: .85rem; margin: 0; }
+/* Onglets : une combinaison par onglet (message fondu, utilisateur 17/12) ; mises rapides sous chaque issue. */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { display: grid; text-align: left; font: 700 .95rem/1.2 var(--display); padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.tabs button .g { font: 600 .8rem var(--num); font-variant-numeric: tabular-nums; color: var(--good); }
+.tabs button .g.ko { color: var(--bad); }
+.tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.tabs button[aria-selected="true"] .g { color: var(--surface); }
+.tabs button:focus-visible, .quick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.quick { display: flex; gap: 6px; }
+.quick button { flex: 1; font: 600 .95rem var(--num); padding: 6px 0; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
 </style>
 </head>
 <body>
@@ -78,6 +88,8 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     <h1 id="title">Tirs cadrés PSV Eindhoven</h1>
     <span id="match">PSV Eindhoven - SC Heerenveen</span>
   </div>
+
+  <div class="tabs" id="tabs" role="tablist" aria-label="Combinaisons" hidden></div>
 
   <section class="verdict ok" id="verdict" aria-live="polite">
     <span class="label">TRJ</span>
@@ -108,6 +120,14 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   const fmt = (x, d = 2) => (isFinite(x) ? x : 0).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
   const parse = (v) => parseFloat(String(v).replace(",", ".").replace(/\s/g, ""));
   const params = new URLSearchParams(location.hash.slice(1));
+  // Message fondu (utilisateur, 17/12) : plusieurs combinaisons dans un lien, « o= » ouvre la suivante
+  // (#…&s=…&s=…&o=&s=…&s=…). Une combinaison par onglet, la première (la meilleure de l'alerte) ouverte d'abord.
+  const raw = [[]];
+  for (const [k, v] of params) {
+    if (k === "o" && raw[raw.length - 1].length) raw.push([]);
+    else if (k === "s") raw[raw.length - 1].push(v);
+  }
+  const QUICK = [25, 50, 100];  // mises rapides sous chaque issue (plafonds Unibet fréquents, utilisateur 17/12)
   // Mode « couverture » (radar VM2) : s=<pari>~<site>~<cote>~<part de la mise>~<profil>. Plusieurs paris peuvent gagner
   // ensemble : les mises gardent les proportions du radar et le retour min. est le pire des scénarios. Profil = une lettre
   // par scénario : 1 gagné, 0 perdu, r remboursé, h moitié gagnée / moitié remboursée, l moitié perdue / moitié remboursée.
@@ -115,10 +135,11 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   // Mode « freebet » (conversions, utilisateur 16/12) : s=<issue>~<site>~<cote>~fb pour l'issue jouée en freebet (mise
   // non rendue : gain = mise × (cote − 1)), f=<montant du freebet>. Mises pour un gain identique quelle que soit l'issue ;
   // en tête le taux de conversion = gain garanti / montant du freebet.
-  let sides = params.getAll("s").map((s) => s.split("~"))
+  const read = (list) => list.map((s) => s.split("~"))
     .filter((p) => p.length === 3 || p.length === 5 || (p.length === 4 && p[3] === "fb"))
     .map(([side, book, odds, weight, profile]) => ({ side, book, odds: parse(odds), stake: 0, fb: weight === "fb",
       weight: parse(weight), profile }));
+  let sides = read(raw[0]);
   const cover = sides.length >= 2 && sides.every((s) => s.weight > 0 && s.profile && s.profile.length === sides[0].profile.length
     && [...s.profile].every((c) => c in WIN));
   if (!cover) sides = sides.filter((s) => !s.profile);
@@ -144,34 +165,89 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     document.querySelectorAll(".totals span")[0].textContent = "Mise réelle";
     document.querySelectorAll(".totals span")[2].textContent = "Gain garanti";
   }
+  // onglets : la combinaison du lien, puis les autres du message (surebets simples seulement, ni couverture ni freebet)
+  const groups = [{ sides, anchor }];
+  const example = !document.getElementById("example").hidden;
+  if (!cover && !free && !example) raw.slice(1).forEach((list) => {
+    const g = read(list).filter((s) => !s.profile && !s.fb);
+    if (g.length >= 2) {
+      g[0].stake = 100;
+      groups.push({ sides: g, anchor: 0 });
+    }
+  });
+  let cur = 0;
   if (free) document.querySelector(".help").textContent = "Freebet : sa mise n'est pas rendue (gain = mise × (cote − 1)). "
     + "Saisis la mise d'un pari : les autres se calculent pour un gain identique. Conversion = gain garanti / freebet. "
     + "Corrige une cote si elle a bougé.";
   if (cover) document.querySelector(".help").textContent = "Couverture : plusieurs paris peuvent gagner ensemble. "
     + "Saisis la mise d'un pari : les autres gardent les proportions du radar. Retour min. = le pire des scores. "
     + "Corrige une cote si elle a bougé : le TRJ se met à jour.";
+  if (groups.length > 1) document.querySelector(".help").textContent += " Un onglet par combinaison de l'alerte.";
   document.title = (params.get("t") || "Calculateur") + " — PropHawk";
 
   let step = 0.01;
   const cards = document.getElementById("cards");
   cards.style.display = "grid"; cards.style.gap = "10px";
-  sides.forEach((s, i) => {
-    const card = document.createElement("section");
-    card.className = "card";
-    card.innerHTML = `<header><span class="side"></span><span class="book"></span></header>
-      <div class="fields">
-        <label for="odds${i}">Cote<input id="odds${i}" inputmode="decimal" autocomplete="off"></label>
-        <label for="stake${i}">${s.fb ? "Freebet" : "Mise"} (€)<input id="stake${i}" inputmode="decimal" autocomplete="off"></label>
-      </div>
-      <div class="ret">${s.fb ? "Gain si gagnant (mise non rendue)" : "Retour si gagnant"} : <b id="ret${i}">0,00 €</b></div>`;
-    card.querySelector(".side").textContent = s.side;
-    card.querySelector(".book").textContent = s.fb ? s.book + " · freebet" : s.book;
-    cards.appendChild(card);
-    const odds = card.querySelector(`#odds${i}`), stake = card.querySelector(`#stake${i}`);
-    odds.value = fmt(s.odds);
-    odds.addEventListener("input", () => { s.odds = parse(odds.value); compute(); });
-    stake.addEventListener("input", () => { anchor = i; s.stake = parse(stake.value) || 0; compute(true); });
+
+  // Nom d'un onglet : la ligne commune aux issues (« 19,5 »), sinon les issues ; les sites si deux onglets se ressemblent.
+  const tabs = document.getElementById("tabs");
+  const names = groups.map((g) => {
+    const nums = g.sides.map((s) => (s.side.match(/\d+(?:[.,]\d+)?/g) || []).join(" "));
+    return nums[0] && nums.every((n) => n === nums[0]) ? nums[0] : g.sides.map((s) => s.side).join(" / ");
   });
+  const shown = names.map((n, j) => (names.filter((x) => x === n).length > 1
+    ? n + " · " + groups[j].sides.map((s) => s.book).join(" / ") : n));
+  const trjOf = (list) => (list.every((s) => s.odds > 1) ? 1 / list.reduce((a, s) => a + 1 / s.odds, 0) : NaN);
+  const showGain = (j) => {
+    const trj = trjOf(groups[j].sides), el = tabs.children[j].querySelector(".g");
+    el.textContent = isFinite(trj) ? (trj >= 1 ? "+" : "") + fmt((trj - 1) * 100) + " %" : "—";
+    el.classList.toggle("ko", !(trj >= 1));
+  };
+  if (groups.length > 1) {
+    tabs.hidden = false;
+    groups.forEach((g, j) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(j === cur));
+      b.innerHTML = '<span class="n"></span><span class="g"></span>';
+      b.querySelector(".n").textContent = shown[j];
+      b.addEventListener("click", () => {
+        groups[cur].anchor = anchor;
+        cur = j; sides = groups[j].sides; anchor = groups[j].anchor;
+        [...tabs.children].forEach((x, k) => x.setAttribute("aria-selected", String(k === j)));
+        render();
+      });
+      tabs.appendChild(b);
+      showGain(j);
+    });
+  }
+
+  function render() {
+    cards.innerHTML = "";
+    sides.forEach((s, i) => {
+      const card = document.createElement("section");
+      card.className = "card";
+      card.innerHTML = `<header><span class="side"></span><span class="book"></span></header>
+        <div class="fields">
+          <label for="odds${i}">Cote<input id="odds${i}" inputmode="decimal" autocomplete="off"></label>
+          <label for="stake${i}">${s.fb ? "Freebet" : "Mise"} (€)<input id="stake${i}" inputmode="decimal" autocomplete="off"></label>
+        </div>
+        <div class="quick" role="group" aria-label="Mise rapide">${QUICK.map((v) => `<button type="button" data-v="${v}">${v} €</button>`).join("")}</div>
+        <div class="ret">${s.fb ? "Gain si gagnant (mise non rendue)" : "Retour si gagnant"} : <b id="ret${i}">0,00 €</b></div>`;
+      card.querySelector(".side").textContent = s.side;
+      card.querySelector(".book").textContent = s.fb ? s.book + " · freebet" : s.book;
+      cards.appendChild(card);
+      const odds = card.querySelector(`#odds${i}`), stake = card.querySelector(`#stake${i}`);
+      odds.value = fmt(s.odds);
+      odds.addEventListener("input", () => { s.odds = parse(odds.value); compute(); });
+      stake.addEventListener("input", () => { anchor = i; s.stake = parse(stake.value) || 0; compute(true); });
+      card.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", () => {
+        anchor = i; s.stake = parseFloat(b.dataset.v); compute();
+      }));
+    });
+    compute();
+  }
 
   // retour de chaque scénario pour des mises données (mode couverture)
   const worst = (stake) => Math.min(...[...sides[0].profile].map((_, k) => sides.reduce((a, s, i) => {
@@ -196,6 +272,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     document.getElementById("total").textContent = fmt(total) + " €";
     document.getElementById("back").textContent = fmt(back) + " €";
     document.getElementById("profit").textContent = (back - total >= 0 ? "+" : "") + fmt(back - total) + " €";
+    if (groups.length > 1) showGain(cur);
     const even = valid && Math.abs(trj - 1) < 0.00005;  // 100 % tout pile : ni gain ni perte
     const ok = valid && (trj > 1 || even);
     const v = document.getElementById("verdict");
@@ -217,7 +294,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     document.querySelectorAll(".round button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     compute();
   }));
-  compute();
+  render();
 })();
 </script>
 </body>

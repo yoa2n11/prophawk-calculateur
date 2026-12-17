@@ -6,6 +6,8 @@ Lien pré-rempli : `#m=<match>&t=<pari>&s=<issue>~<site>~<cote>&s=…`
 Conversion de freebet : `s=<issue>~<site>~<cote>~fb` pour l'issue jouée en freebet (mise non rendue), `f=<montant>`
 (10 € par défaut) ; en tête le taux de conversion = gain garanti / montant du freebet.
 
+Plusieurs combinaisons (message fondu) : `o=` avant chacune après la première (`#m=…&t=…&s=…&s=…&o=&s=…&s=…`), un onglet par combinaison, la première ouverte. Boutons de mise rapide 25 / 50 / 100 € sous chaque issue (plafonds Unibet fréquents).
+
 ## Winamax : pari au ticket
 
 `prophawk-winamax.user.js` (Tampermonkey / Violentmonkey) : sur un lien d'alerte
