@@ -1,7 +1,8 @@
 # Calculateur PropHawk
 
 Calculateur de surebet ouvert depuis les alertes Telegram @PropHawkBot.
-Lien pré-rempli : `#m=<match>&t=<pari>&s=<issue>~<site>~<cote>&s=…`
+Page construite depuis le site PropHawk (`npm run calculateur` dans `web/app`) : ne pas la modifier à la main.
+Sans lien : saisie libre de 2 à 4 issues. Lien pré-rempli : `#m=<match>&t=<pari>&s=<issue>~<site>~<cote>&s=…`
 
 Conversion de freebet : `s=<issue>~<site>~<cote>~fb` pour l'issue jouée en freebet (mise non rendue), `f=<montant>`
 (10 € par défaut) ; en tête le taux de conversion = gain garanti / montant du freebet.
