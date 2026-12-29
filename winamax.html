@@ -3,7 +3,8 @@
   Page relais Winamax (PropHawk, 23/11/2026) : Telegram ne rend pas cliquable une adresse wam:// (appli Winamax).
   Le bouton de l'alerte ouvre cette page, qui envoie vers wam://betting?target=match-<m>&b=<b>&o=<o> : l'appli
   s'ouvre sur le match avec le pari au ticket. m = match, b = pari, o = issue (nombres seulement).
-  Sans l'appli (ou sur PC) : bouton de la page du match sur winamax.fr.
+  Sans l'appli : bouton de la page du match sur winamax.fr. Ordinateur (29/12/2026) : page du match avec ?ph=<b>-<o>, que le
+  script du navigateur prophawk-winamax.user.js met au ticket, comme les liens d'alerte d'avant.
 -->
 <html lang="fr">
 <head>
@@ -39,9 +40,19 @@
       return;
     }
     var chemin = "betting?target=match-" + m + "&b=" + b + "&o=" + o;
-    var site = "https://www.winamax.fr/paris-sportifs/match/" + m;
+    var site = "https://www.winamax.fr/paris-sportifs/match/" + m + "?ph=" + b + "-" + o;
+    // iPad récent : se présente comme un Mac, mais avec un écran tactile
+    var telephone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    if (!telephone) {
+      document.getElementById("etat").textContent = "Ouverture de winamax.fr…";
+      document.getElementById("appli").style.display = "none";
+      document.getElementById("site").href = site;
+      location.replace(site);
+      return;
+    }
     // Android : adresse intent:// (appli com.winamax.winajs, schéma wam), que Chrome ouvre même là où wam:// est
-    // ignoré ; sans l'appli, Chrome va sur la page du match. Ailleurs (iPhone, PC) : wam:// directement.
+    // ignoré ; sans l'appli, Chrome va sur la page du match. iPhone : wam:// directement.
     var appli = /Android/i.test(navigator.userAgent)
       ? "intent://" + chemin + "#Intent;scheme=wam;package=com.winamax.winajs;S.browser_fallback_url="
         + encodeURIComponent(site) + ";end"
