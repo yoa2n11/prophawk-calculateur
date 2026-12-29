@@ -39,7 +39,8 @@
       document.getElementById("appli").style.display = "none";
       return;
     }
-    var chemin = "betting?target=match-" + m + "&b=" + b + "&o=" + o;
+    // f=c : écriture du site winamax.fr (« c=<pari>-<issue> », fonction navigateBetting), à l'essai sur Android (29/12/2026)
+    var chemin = "betting?target=match-" + m + (q.get("f") === "c" ? "&c=" + b + "-" + o : "&b=" + b + "&o=" + o);
     var site = "https://www.winamax.fr/paris-sportifs/match/" + m + "?ph=" + b + "-" + o;
     // iPad récent : se présente comme un Mac, mais avec un écran tactile
     var telephone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
